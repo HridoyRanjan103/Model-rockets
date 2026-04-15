@@ -1,0 +1,453 @@
+
+<h2 class="sr-only">Model Rocket Flight Computer Simulator — mirrors BMP180/MPU6050 Arduino logic</h2>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+.top-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px}
+.sim-grid{display:grid;grid-template-columns:210px 1fr 210px;gap:12px;align-items:start}
+.fc-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:0.5px solid var(--color-border-tertiary);font-size:12px;gap:6px}
+.fc-key{color:var(--color-text-secondary);flex-shrink:0}
+.fc-val{font-family:var(--font-mono);font-size:12px;text-align:right}
+.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-family:var(--font-mono)}
+.log{font-size:11px;font-family:var(--font-mono);color:var(--color-text-secondary);height:110px;overflow-y:auto;background:var(--color-background-tertiary);border:0.5px solid var(--color-border-tertiary);border-radius:6px;padding:5px 7px;margin-top:8px}
+.plab{display:flex;justify-content:space-between;margin-bottom:2px}
+.plab span{font-size:11px;color:var(--color-text-secondary)}
+.plab b{font-size:11px;font-family:var(--font-mono);color:var(--color-text-primary)}
+.presult{display:none;margin-top:12px}
+.mcards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.mcard{background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:8px 10px}
+.mlabel{font-size:11px;color:var(--color-text-secondary);margin-bottom:3px}
+.mval{font-size:17px;font-weight:500;font-family:var(--font-mono)}
+.ctrl-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+</style>
+
+<div style="padding:0.75rem 0 1rem">
+  <div class="top-bar">
+    <div>
+      <div style="font-size:15px;font-weight:500">Rocket flight computer simulator</div>
+      <div style="font-size:12px;color:var(--color-text-secondary);margin-top:2px">BMP180 + MPU6050 · Arduino Nano/Uno · by Hridoy Ranjan Kalita</div>
+    </div>
+    <div class="ctrl-btns">
+      <label style="font-size:12px;color:var(--color-text-secondary)">Speed</label>
+      <select id="spd" style="font-size:12px;padding:4px 6px">
+        <option value="1">1×</option>
+        <option value="3">3×</option>
+        <option value="8" selected>8×</option>
+        <option value="20">20×</option>
+      </select>
+      <button onclick="resetSim()" style="font-size:12px">Reset</button>
+      <button id="btnLaunch" onclick="launchSim()" style="font-size:12px;background:var(--color-background-info);color:var(--color-text-info);border-color:var(--color-border-info)">Launch</button>
+    </div>
+  </div>
+
+  <div class="sim-grid">
+    <div>
+      <div style="font-size:11px;font-weight:500;color:var(--color-text-secondary);text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Parameters</div>
+      <div id="pnl"></div>
+      <div style="margin-top:10px;padding:8px;background:var(--color-background-secondary);border-radius:var(--border-radius-md);font-size:11px">
+        <div style="color:var(--color-text-secondary);margin-bottom:4px">Motor class (total impulse)</div>
+        <div id="motorClass" style="font-family:var(--font-mono);font-size:13px;font-weight:500">—</div>
+      </div>
+    </div>
+
+    <div>
+      <canvas id="rk" style="width:100%;height:380px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);display:block"></canvas>
+    </div>
+
+    <div>
+      <div style="font-size:11px;font-weight:500;color:var(--color-text-secondary);text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Flight computer</div>
+      <div class="fc-row"><span class="fc-key">mode</span><span id="fcMode" class="badge" style="background:var(--color-background-secondary);color:var(--color-text-secondary)">1 — PAD_IDLE</span></div>
+      <div class="fc-row"><span class="fc-key">checkDowns</span><span id="fcCD" class="fc-val">0 / 3</span></div>
+      <div class="fc-row"><span class="fc-key">deployed</span><span id="fcDep" class="fc-val" style="color:var(--color-text-secondary)">false</span></div>
+      <div class="fc-row"><span class="fc-key">altitude</span><span id="fcAlt" class="fc-val">0.00 m</span></div>
+      <div class="fc-row"><span class="fc-key">velocity</span><span id="fcVel" class="fc-val">0.00 m/s</span></div>
+      <div class="fc-row"><span class="fc-key">accel</span><span id="fcAcc" class="fc-val">0.00 m/s²</span></div>
+      <div class="fc-row"><span class="fc-key">phase</span><span id="fcPh" class="fc-val" style="color:var(--color-text-secondary)">—</span></div>
+      <div id="fcLog" class="log">
+        <div>> BMP180: init OK</div>
+        <div>> MPU6050: connected</div>
+        <div>> DMP: ready</div>
+        <div>> Servo: 0° (locked)</div>
+        <div>> SD: file opened</div>
+        <div>> MODE 1 — PAD_IDLE</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:12px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);padding:10px">
+    <canvas id="ch" style="width:100%;height:220px;display:block"></canvas>
+  </div>
+
+  <div class="presult" id="results">
+    <div class="mcards">
+      <div class="mcard"><div class="mlabel">Max altitude</div><div class="mval" id="sApogee">—</div></div>
+      <div class="mcard"><div class="mlabel">Apogee at</div><div class="mval" id="sApT">—</div></div>
+      <div class="mcard"><div class="mlabel">Chute deploy</div><div class="mval" id="sDepT">—</div></div>
+      <div class="mcard"><div class="mlabel">Flight time</div><div class="mval" id="sLandT">—</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const PARAMS=[
+  {id:'dryMass', label:'Dry mass',       min:50,  max:500, def:120, step:5,   unit:'g',  scale:0.001},
+  {id:'propMass',label:'Propellant',     min:5,   max:120, def:30,  step:1,   unit:'g',  scale:0.001},
+  {id:'thrust',  label:'Motor thrust',   min:1,   max:80,  def:15,  step:0.5, unit:'N',  scale:1},
+  {id:'burnTime',label:'Burn time',      min:0.5, max:6,   def:2,   step:0.1, unit:'s',  scale:1},
+  {id:'rktDia',  label:'Rocket diam.',   min:18,  max:75,  def:29,  step:1,   unit:'mm', scale:0.001},
+  {id:'Cd',      label:'Body Cd',        min:0.3, max:1.2, def:0.5, step:0.05,unit:'',   scale:1},
+  {id:'chtDia',  label:'Chute diam.',    min:20,  max:100, def:40,  step:1,   unit:'cm', scale:0.01},
+];
+
+function initParams(){
+  const pnl=document.getElementById('pnl');
+  PARAMS.forEach(p=>{
+    pnl.innerHTML+=`<div style="margin-bottom:10px">
+      <div class="plab"><span>${p.label}</span><b id="v${p.id}">${p.def} ${p.unit}</b></div>
+      <input type="range" min="${p.min}" max="${p.max}" value="${p.def}" step="${p.step}" style="width:100%" oninput="upP('${p.id}',this.value,'${p.unit}')">
+    </div>`;
+  });
+  updateMotorClass();
+}
+
+function upP(id,v,u){
+  document.getElementById('v'+id).textContent=`${v} ${u}`;
+  updateMotorClass();
+}
+
+function updateMotorClass(){
+  const thrust=parseFloat(document.querySelector('[oninput*="thrust"]').value);
+  const bt=parseFloat(document.querySelector('[oninput*="burnTime"]').value);
+  const impulse=thrust*bt;
+  let cls='';
+  if(impulse<=2.5)cls='1/4A';
+  else if(impulse<=5)cls='1/2A';
+  else if(impulse<=10)cls='A';
+  else if(impulse<=20)cls='B';
+  else if(impulse<=40)cls='C';
+  else if(impulse<=80)cls='D';
+  else if(impulse<=160)cls='E';
+  else if(impulse<=320)cls='F';
+  else cls='G+';
+  document.getElementById('motorClass').textContent=`${cls} (${impulse.toFixed(1)} N·s)`;
+}
+
+function getP(){
+  const r={};
+  PARAMS.forEach(p=>{
+    const el=document.querySelector(`[oninput*="${p.id}"]`);
+    r[p.id]=parseFloat(el.value)*p.scale;
+  });
+  return r;
+}
+
+function runSim(p){
+  const dt=0.04;
+  const Ar=Math.PI*Math.pow(p.rktDia/2,2);
+  const Ac=Math.PI*Math.pow(p.chtDia/2,2);
+  const CdC=1.3;
+  let t=0,h=0,v=0,deployed=false,checkDowns=0;
+  let fc_a1=0,fc_a1t=0;
+  const data=[],logs=[];
+  let apogee=0,apogeeT=0,deployT=null,landT=null,maxV=0;
+
+  logs.push({t:0,m:'T+0.0s: Ignition — thrust active'});
+
+  for(let i=0;i<300000;i++){
+    const mass=t<=p.burnTime?p.dryMass+p.propMass*(1-t/p.burnTime):p.dryMass;
+    const rho=1.225*Math.exp(-h/8500);
+    const Ft=t<p.burnTime?p.thrust:0;
+    const Fg=-mass*9.81;
+    const Aeff=deployed?(p.Cd*Ar+CdC*Ac):(p.Cd*Ar);
+    const Fd=-0.5*rho*Aeff*v*Math.abs(v);
+    const accel=(Ft+Fg+Fd)/mass;
+    v+=accel*dt; h+=v*dt;
+    if(h<0&&t>0.5){h=0;}
+    if(h>apogee){apogee=h;apogeeT=t;}
+    if(Math.abs(v)>maxV)maxV=Math.abs(v);
+
+    if(t<=p.burnTime&&t+dt>p.burnTime)
+      logs.push({t,m:`T+${t.toFixed(1)}s: Motor burnout — coasting`});
+
+    if(t-fc_a1t>=3.0&&i>0){
+      const diff=h-fc_a1;
+      if(Math.abs(diff)>1.0){
+        if(diff<0){
+          checkDowns++;
+          logs.push({t,m:`T+${t.toFixed(1)}s: checkDowns=${checkDowns} (Δ${diff.toFixed(1)}m)`});
+        }else{
+          if(checkDowns>0)logs.push({t,m:`T+${t.toFixed(1)}s: Rising again — reset checkDowns`});
+          checkDowns=0;
+        }
+      }
+      if(checkDowns>=3&&!deployed){
+        deployed=true; deployT=t;
+        logs.push({t,m:`T+${t.toFixed(1)}s: *** PARACHUTE DEPLOYED ***`});
+        logs.push({t,m:`T+${t.toFixed(1)}s: Servo → 180° | buzzer 1kHz`});
+        logs.push({t,m:`T+${t.toFixed(1)}s: Blue LED on | MODE 3 — RECOVERY`});
+      }
+      fc_a1=h; fc_a1t=t;
+    }
+    const phase=t<p.burnTime?'thrust':v>0?'coast':deployed?'chute':'descent';
+    data.push({t:+t.toFixed(3),h,v,a:accel,checkDowns,deployed,phase});
+    t+=dt;
+    if(h<=0&&t>1.0){landT=t;logs.push({t,m:`T+${t.toFixed(1)}s: Touchdown`});break;}
+  }
+  return{data,apogee,apogeeT,deployT,landT,maxV,logs};
+}
+
+let sim=null,animIdx=0,animH=null,lastT=null,logPtr=0;
+
+function launchSim(){
+  if(animH)cancelAnimationFrame(animH);
+  logPtr=0;
+  const p=getP();
+  sim=runSim(p);
+  animIdx=0; lastT=null;
+  document.getElementById('results').style.display='block';
+  document.getElementById('sApogee').textContent=sim.apogee.toFixed(1)+' m';
+  document.getElementById('sApT').textContent=sim.apogeeT.toFixed(1)+' s';
+  document.getElementById('sDepT').textContent=sim.deployT?sim.deployT.toFixed(1)+' s':'never';
+  document.getElementById('sLandT').textContent=sim.landT?sim.landT.toFixed(1)+' s':'—';
+  const lg=document.getElementById('fcLog');
+  lg.innerHTML='<div>> SD: flight.txt opened</div><div>> t,altitude_m,ax,ay,az,roll,pitch,yaw</div><div>> MODE 2 — FLIGHT</div>';
+  drawCharts(sim.data,-1);
+  animH=requestAnimationFrame(frame);
+}
+
+function resetSim(){
+  if(animH)cancelAnimationFrame(animH);
+  sim=null; animIdx=0; lastT=null; logPtr=0;
+  document.getElementById('results').style.display='none';
+  updFC({t:0,h:0,v:0,a:0,checkDowns:0,deployed:false,phase:null});
+  document.getElementById('fcLog').innerHTML='<div>> BMP180: init OK</div><div>> MPU6050: connected</div><div>> DMP: ready</div><div>> Servo: 0° (locked)</div><div>> SD: file opened</div><div>> MODE 1 — PAD_IDLE</div>';
+  drawRkt(null);
+  clearCh();
+}
+
+function frame(ts){
+  if(!lastT)lastT=ts;
+  const real=(ts-lastT)/1000;
+  lastT=ts;
+  if(!sim)return;
+  const spd=parseFloat(document.getElementById('spd').value);
+  const dt=sim.data[1]?.t-sim.data[0]?.t||0.04;
+  animIdx=Math.min(animIdx+Math.max(1,Math.round(real*spd/dt)),sim.data.length-1);
+  const s=sim.data[animIdx];
+  drawRkt(s);
+  updFC(s);
+  updLog(s.t);
+  drawCharts(sim.data,animIdx);
+  if(animIdx<sim.data.length-1)animH=requestAnimationFrame(frame);
+}
+
+function updFC(s){
+  let mode,bg,fg;
+  if(!s.phase){mode='1 — PAD_IDLE';bg='var(--color-background-secondary)';fg='var(--color-text-secondary)';}
+  else if(s.deployed){mode='3 — RECOVERY';bg='var(--color-background-success)';fg='var(--color-text-success)';}
+  else{mode='2 — FLIGHT';bg='var(--color-background-warning)';fg='var(--color-text-warning)';}
+  const mEl=document.getElementById('fcMode');
+  mEl.textContent=mode; mEl.style.background=bg; mEl.style.color=fg;
+  document.getElementById('fcCD').textContent=`${s.checkDowns} / 3`;
+  const dep=document.getElementById('fcDep');
+  dep.textContent=s.deployed?'true':'false';
+  dep.style.color=s.deployed?'var(--color-text-success)':'var(--color-text-secondary)';
+  document.getElementById('fcAlt').textContent=`${(s.h||0).toFixed(2)} m`;
+  document.getElementById('fcVel').textContent=`${(s.v||0).toFixed(2)} m/s`;
+  document.getElementById('fcAcc').textContent=`${(s.a||0).toFixed(2)} m/s²`;
+  document.getElementById('fcPh').textContent=s.phase||'—';
+}
+
+function updLog(curT){
+  if(!sim)return;
+  const lg=document.getElementById('fcLog');
+  while(logPtr<sim.logs.length&&sim.logs[logPtr].t<=curT){
+    const d=document.createElement('div');
+    d.textContent='> '+sim.logs[logPtr].m;
+    lg.appendChild(d); lg.scrollTop=lg.scrollHeight; logPtr++;
+  }
+}
+
+function setupCanvas(c,h){
+  const dpr=window.devicePixelRatio||1;
+  const W=c.clientWidth||400;
+  const H=h;
+  if(c.width!==Math.floor(W*dpr)||c.height!==Math.floor(H*dpr)){
+    c.width=Math.floor(W*dpr); c.height=Math.floor(H*dpr);
+  }
+  const ctx=c.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  return{ctx,W,H};
+}
+
+function drawRkt(state){
+  const c=document.getElementById('rk');
+  const{ctx,W,H}=setupCanvas(c,380);
+  const dk=matchMedia('(prefers-color-scheme: dark)').matches;
+  const skyC=dk?'#0e1520':'#deeeff';
+  const gndC=dk?'#241a0a':'#b89a6a';
+  const gndE=dk?'#3a2a12':'#8B7355';
+  const rkC=dk?'#e0e0e0':'#2a2a2a';
+  ctx.fillStyle=skyC; ctx.fillRect(0,0,W,H);
+  const GH=38;
+  ctx.fillStyle=gndC; ctx.fillRect(0,H-GH,W,GH);
+  ctx.fillStyle=gndE; ctx.fillRect(0,H-GH,W,3);
+  ctx.fillStyle=dk?'#666':'#999';
+  ctx.fillRect(W/2-14,H-GH-8,28,8);
+  ctx.fillRect(W/2-18,H-GH-10,36,3);
+
+  if(!state){
+    rkShape(ctx,W/2,H-GH-8,rkC,false,false);
+    return;
+  }
+  const maxH=sim?Math.max(sim.apogee*1.15,10):50;
+  const padY=H-GH-8, skyTop=28;
+  const useH=padY-skyTop;
+  const rkY=padY-(state.h/maxH)*useH;
+
+  ctx.save();
+  ctx.globalAlpha=0.4;
+  ctx.fillStyle=dk?'rgba(255,255,255,0.15)':'rgba(0,0,0,0.1)';
+  ctx.strokeStyle=dk?'rgba(255,255,255,0.08)':'rgba(0,0,0,0.06)';
+  ctx.font='10px monospace';
+  ctx.textAlign='right';
+  ctx.lineWidth=0.5;
+  for(let i=0;i<=5;i++){
+    const alt=maxH*i/5;
+    const ty=padY-(alt/maxH)*useH;
+    ctx.globalAlpha=1;
+    ctx.fillStyle=dk?'rgba(200,200,200,0.5)':'rgba(50,50,50,0.4)';
+    ctx.fillText(Math.round(alt)+'m',44,ty+3);
+    ctx.globalAlpha=0.4;
+    ctx.beginPath();ctx.moveTo(46,ty);ctx.lineTo(W-6,ty);ctx.stroke();
+  }
+  ctx.restore();
+
+  if(sim&&animIdx>0){
+    const ts=Math.max(0,animIdx-80);
+    for(let i=ts;i<=animIdx;i++){
+      const d=sim.data[i];
+      const ty=padY-(d.h/maxH)*useH;
+      const alpha=(i-ts)/(animIdx-ts+1)*0.5;
+      ctx.fillStyle=`rgba(255,120,0,${alpha})`;
+      ctx.beginPath();ctx.arc(W/2,ty,1.5,0,Math.PI*2);ctx.fill();
+    }
+  }
+
+  if(sim){
+    const apY=padY-(sim.apogee/maxH)*useH;
+    ctx.strokeStyle=dk?'rgba(100,160,255,0.4)':'rgba(30,80,200,0.3)';
+    ctx.lineWidth=0.5; ctx.setLineDash([3,4]);
+    ctx.beginPath();ctx.moveTo(50,apY);ctx.lineTo(W-50,apY);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle=dk?'rgba(120,180,255,0.7)':'rgba(30,80,200,0.5)';
+    ctx.font='10px monospace'; ctx.textAlign='left';
+    ctx.fillText('▲ '+sim.apogee.toFixed(0)+'m',W/2+18,apY-3);
+  }
+
+  if(state.deployed){
+    const cY=Math.max(skyTop+24,rkY-46);
+    ctx.strokeStyle=dk?'#bbb':'#777'; ctx.lineWidth=0.8;
+    for(let i=-2;i<=2;i++){
+      ctx.beginPath();ctx.moveTo(W/2,rkY);ctx.lineTo(W/2+i*9,cY+18);ctx.stroke();
+    }
+    ctx.fillStyle=dk?'rgba(210,80,80,0.65)':'rgba(200,50,50,0.55)';
+    ctx.beginPath();ctx.arc(W/2,cY+18,22,Math.PI,0);ctx.closePath();ctx.fill();
+    ctx.strokeStyle=dk?'#ddd':'#aaa'; ctx.lineWidth=0.5; ctx.stroke();
+  }
+
+  rkShape(ctx,W/2,rkY,rkC,state.phase==='thrust',state.deployed);
+}
+
+function rkShape(ctx,cx,cy,col,thrust,dep){
+  const bw=7,bh=34;
+  ctx.fillStyle=col;
+  ctx.fillRect(cx-bw/2,cy-bh,bw,bh);
+  ctx.beginPath();ctx.moveTo(cx-bw/2,cy-bh);ctx.lineTo(cx+bw/2,cy-bh);ctx.lineTo(cx,cy-bh-16);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(cx-bw/2,cy);ctx.lineTo(cx-bw/2-9,cy+7);ctx.lineTo(cx-bw/2,cy-9);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(cx+bw/2,cy);ctx.lineTo(cx+bw/2+9,cy+7);ctx.lineTo(cx+bw/2,cy-9);ctx.closePath();ctx.fill();
+  if(thrust){
+    const fh=16+Math.random()*8;
+    ctx.fillStyle='rgba(255,130,0,0.92)';
+    ctx.beginPath();ctx.moveTo(cx-bw/2+1,cy);ctx.lineTo(cx+bw/2-1,cy);ctx.lineTo(cx,cy+fh);ctx.closePath();ctx.fill();
+    ctx.fillStyle='rgba(255,250,80,0.75)';
+    ctx.beginPath();ctx.moveTo(cx-2,cy);ctx.lineTo(cx+2,cy);ctx.lineTo(cx,cy+fh*0.45);ctx.closePath();ctx.fill();
+  }
+}
+
+function drawCharts(data,curIdx){
+  const c=document.getElementById('ch');
+  const{ctx,W,H}=setupCanvas(c,220);
+  if(!data||!data.length)return;
+  const dk=matchMedia('(prefers-color-scheme: dark)').matches;
+  const tc=dk?'rgba(180,180,180,0.65)':'rgba(60,60,60,0.65)';
+  const gc=dk?'rgba(255,255,255,0.06)':'rgba(0,0,0,0.06)';
+  const maxT=data[data.length-1].t;
+  const maxH=sim?sim.apogee*1.12:100;
+  const maxV=sim?sim.maxV*1.12:50;
+  const minV=Math.min(0,...data.map(d=>d.v))*1.1;
+  const pad={l:52,r:12,t:8,b:18};
+  const cH=Math.floor((H-pad.t-pad.b-8)/2);
+
+  function sub(oY,mn,mx,fn,label,col){
+    const pW=W-pad.l-pad.r;
+    ctx.strokeStyle=gc; ctx.lineWidth=0.5;
+    for(let i=0;i<=4;i++){
+      const y=oY+cH-(i/4)*cH;
+      ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(pad.l+pW,y);ctx.stroke();
+      const val=mn+(i/4)*(mx-mn);
+      ctx.fillStyle=tc; ctx.font='10px monospace'; ctx.textAlign='right';
+      ctx.fillText(Math.round(val),pad.l-3,y+3);
+    }
+    const nT=Math.min(8,Math.floor(maxT));
+    for(let i=0;i<=nT;i++){
+      const t2=(i/nT)*maxT;
+      const x=pad.l+(t2/maxT)*pW;
+      ctx.fillStyle=tc; ctx.font='10px monospace'; ctx.textAlign='center';
+      ctx.fillText(t2.toFixed(0)+'s',x,oY+cH+13);
+    }
+    ctx.fillStyle=tc; ctx.font='10px monospace'; ctx.textAlign='left';
+    ctx.fillText(label,pad.l+3,oY+11);
+    ctx.strokeStyle=dk?'rgba(255,255,255,0.2)':'rgba(0,0,0,0.15)';
+    ctx.lineWidth=0.5;
+    ctx.beginPath();ctx.moveTo(pad.l,oY);ctx.lineTo(pad.l,oY+cH);ctx.lineTo(pad.l+pW,oY+cH);ctx.stroke();
+    ctx.beginPath(); ctx.strokeStyle=col+'30'; ctx.lineWidth=1;
+    data.forEach((d,i)=>{const x=pad.l+(d.t/maxT)*pW;const y=oY+cH-((fn(d)-mn)/(mx-mn))*cH;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+    ctx.stroke();
+    if(curIdx>=0){
+      ctx.beginPath(); ctx.strokeStyle=col; ctx.lineWidth=1.5;
+      for(let i=0;i<=curIdx&&i<data.length;i++){const d=data[i];const x=pad.l+(d.t/maxT)*pW;const y=oY+cH-((fn(d)-mn)/(mx-mn))*cH;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}
+      ctx.stroke();
+      const cT=data[curIdx]?.t||0;
+      const cX=pad.l+(cT/maxT)*pW;
+      ctx.strokeStyle=dk?'rgba(255,255,255,0.25)':'rgba(0,0,0,0.2)';
+      ctx.lineWidth=1; ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(cX,oY);ctx.lineTo(cX,oY+cH);ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if(sim){
+      [[sim.apogeeT,'▲',dk?'#6ab0ff':'#2255bb'],[sim.deployT,'⊕',dk?'#5de89e':'#1a8844']].forEach(([et,lbl,ec])=>{
+        if(et==null)return;
+        const ex=pad.l+(et/maxT)*pW;
+        ctx.strokeStyle=ec+'70'; ctx.lineWidth=1; ctx.setLineDash([2,3]);
+        ctx.beginPath();ctx.moveTo(ex,oY);ctx.lineTo(ex,oY+cH);ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle=ec; ctx.font='9px monospace'; ctx.textAlign='center';
+        ctx.fillText(lbl,ex,oY+9);
+      });
+    }
+  }
+
+  sub(pad.t,0,maxH,d=>d.h,'Altitude (m)','#3B8BD4',null);
+  sub(pad.t+cH+8,minV,maxV,d=>d.v,'Velocity (m/s)','#EF9F27',null);
+}
+
+function clearCh(){
+  const c=document.getElementById('ch');
+  const ctx=c.getContext('2d');
+  ctx.clearRect(0,0,c.width,c.height);
+}
+
+initParams();
+setTimeout(()=>drawRkt(null),50);
+</script>
